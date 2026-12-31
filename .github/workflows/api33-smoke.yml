@@ -35,6 +35,10 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
 
+          # The headless emulator still links against PulseAudio on Linux.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+
           java -version
           javac -version
           # Some installations name the command-line-tools directory by version.
@@ -46,10 +50,12 @@ jobs:
           yes | "$SDKMANAGER" --licenses > artifacts/sdk-licenses.log
           set -o pipefail
           "$SDKMANAGER" "platform-tools" "emulator" "platforms;android-33" "build-tools;33.0.2" "$IMAGE"
+          echo "SDK installation complete; checking emulator and KVM"
           "$EMULATOR" -version
           "$EMULATOR" -accel-check
           "$ADB" version
 
+          echo "Building the probe APK"
           # Compile a throwaway, permission-free Java Activity. No Gradle or app architecture decision.
           mkdir -p "$WORK/src/org/dawntodawn/api33smoke" "$WORK/classes" "$WORK/dex"
           cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
@@ -105,6 +111,7 @@ jobs:
             --ks-pass pass:temporary --key-pass pass:temporary --out "$WORK/probe.apk" "$WORK/aligned.apk"
           "$BUILD_TOOLS/apksigner" verify --verbose "$WORK/probe.apk"
 
+          echo "Creating and starting the AOSP AVD"
           printf 'no\n' | "$AVDMANAGER" create avd --force --name api33-smoke --package "$IMAGE"
           "$ADB" start-server
           "$EMULATOR" -avd api33-smoke -port 5554 -no-window -no-audio -no-boot-anim \
@@ -134,6 +141,7 @@ jobs:
             sleep 3
           done
           test "$ready" = 1
+          echo "Emulator reports completed boot"
           "$ADB" devices -l
           "$ADB" shell getprop ro.build.version.release | tee artifacts/android-release.txt
           "$ADB" shell getprop ro.build.version.sdk | tee artifacts/android-api.txt
