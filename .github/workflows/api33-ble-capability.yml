@@ -1,0 +1,148 @@
+name: API 33 BLE capability check
+
+on:
+  push:
+    branches:
+      - test/api33-environment
+    paths:
+      - .github/workflows/api33-ble-capability.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  api33-ble-capability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check Bluetooth LE capability on a clean AOSP emulator
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p artifacts
+          WORK="$(mktemp -d)"
+          SDK="$ANDROID_HOME"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+          ADB="$SDK/platform-tools/adb"
+          EMULATOR="$SDK/emulator/emulator"
+          IMAGE="system-images;android-33;default;x86_64"
+          export ANDROID_SERIAL=emulator-5554
+
+          # GitHub-hosted Linux runners: require KVM rather than silently using slow emulation.
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+
+          # The headless emulator still links against PulseAudio on Linux.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse0
+
+          # Some installations name the command-line-tools directory by version.
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+            AVDMANAGER="$(command -v avdmanager)"
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > artifacts/sdk-licenses.log
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "emulator" "$IMAGE"
+          echo "SDK installation complete; checking emulator and KVM"
+          "$EMULATOR" -version
+          "$EMULATOR" -accel-check
+          "$ADB" version
+
+          echo "Creating and starting the AOSP AVD"
+          # Use one explicit directory for both tools, including older command-line tools.
+          export ANDROID_SDK_HOME="$WORK"
+          export ANDROID_USER_HOME="$WORK/.android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$AVDMANAGER" create avd --force --name api33-smoke --package "$IMAGE" \
+            --path "$ANDROID_AVD_HOME/api33-smoke.avd"
+          "$AVDMANAGER" list avd
+          "$EMULATOR" -list-avds | tee artifacts/avd-list.txt
+          test -f "$ANDROID_AVD_HOME/api33-smoke.ini"
+          grep -Fxq api33-smoke artifacts/avd-list.txt
+          "$ADB" start-server
+          "$EMULATOR" -avd api33-smoke -port 5554 -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu software -accel on -memory 2048 -cores 2 \
+            -camera-back none -camera-front none > artifacts/emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          cleanup() {
+            rc=$?
+            if (( rc != 0 )); then tail -n 120 artifacts/emulator.log || true; fi
+            timeout 15 "$ADB" logcat -d -t 2000 > artifacts/logcat.txt 2>&1 || true
+            timeout 10 "$ADB" emu kill > /dev/null 2>&1 || true
+            kill "$EMULATOR_PID" > /dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          # Wait for ADB without obscuring an emulator startup failure for five minutes.
+          connected=0
+          for attempt in $(seq 1 75); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator process exited before ADB connected"
+              exit 1
+            fi
+            if timeout 4 "$ADB" get-state 2>/dev/null | grep -qx device; then
+              connected=1
+              break
+            fi
+            sleep 3
+          done
+          test "$connected" = 1
+          echo "ADB connected to the AOSP AVD"
+          ready=0
+          for attempt in $(seq 1 90); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator exited before boot"
+              tail -n 100 artifacts/emulator.log
+              exit 1
+            fi
+            if [[ "$(timeout 10 "$ADB" shell getprop sys.boot_completed | tr -d '\r')" == "1" ]] \
+              && timeout 10 "$ADB" shell pm list packages > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          test "$ready" = 1
+          echo "Emulator reports completed boot"
+          "$ADB" devices -l
+          "$ADB" shell getprop ro.build.version.release | tee artifacts/android-release.txt
+          "$ADB" shell getprop ro.build.version.sdk | tee artifacts/android-api.txt
+          "$ADB" shell getprop ro.build.fingerprint | tee artifacts/build-fingerprint.txt
+          test "$(tr -d '\r\n' < artifacts/android-api.txt)" = 33
+          test "$(tr -d '\r\n' < artifacts/android-release.txt)" = 13
+          test "$( "$ADB" shell getprop ro.product.cpu.abi | tr -d '\r\n')" = x86_64
+          "$ADB" shell pm list packages com.google.android.gms | tee artifacts/gms-packages.txt
+          test ! -s artifacts/gms-packages.txt
+
+          echo "Checking BLE feature and adapter service"
+          "$ADB" shell pm list features | tr -d '\r' | tee artifacts/features.txt
+          "$ADB" shell dumpsys bluetooth_manager > artifacts/bluetooth-before.txt
+          "$ADB" shell cmd bluetooth_manager help > artifacts/bluetooth-help.txt 2>&1 || true
+          "$ADB" shell svc bluetooth enable
+          enabled=0
+          for attempt in $(seq 1 20); do
+            "$ADB" shell dumpsys bluetooth_manager > artifacts/bluetooth-after.txt
+            if grep -Eiq 'state:[[:space:]]*ON([[:space:]]|$)' artifacts/bluetooth-after.txt; then
+              enabled=1
+              break
+            fi
+            sleep 2
+          done
+          sed -n '1,35p' artifacts/bluetooth-after.txt
+          grep -Fxq 'feature:android.hardware.bluetooth_le' artifacts/features.txt
+          test "$enabled" = 1
+          echo "PASS: AOSP API 33 advertises BLE hardware feature and Bluetooth adapter can turn on."
+          echo "This test does not establish a GATT connection or verify autoConnect." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload BLE capability evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api33-ble-capability-evidence
+          path: artifacts/
+          retention-days: 7
