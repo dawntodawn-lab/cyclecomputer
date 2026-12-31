@@ -112,20 +112,47 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose "$WORK/probe.apk"
 
           echo "Creating and starting the AOSP AVD"
-          printf 'no\n' | "$AVDMANAGER" create avd --force --name api33-smoke --package "$IMAGE"
+          # Use one explicit directory for both tools, including older command-line tools.
+          export ANDROID_SDK_HOME="$WORK"
+          export ANDROID_USER_HOME="$WORK/.android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$AVDMANAGER" create avd --force --name api33-smoke --package "$IMAGE" \
+            --path "$ANDROID_AVD_HOME/api33-smoke.avd"
+          "$AVDMANAGER" list avd
+          "$EMULATOR" -list-avds | tee artifacts/avd-list.txt
+          test -f "$ANDROID_AVD_HOME/api33-smoke.ini"
+          grep -Fxq api33-smoke artifacts/avd-list.txt
           "$ADB" start-server
           "$EMULATOR" -avd api33-smoke -port 5554 -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu software -accel on -memory 2048 -cores 2 \
             -camera-back none -camera-front none > artifacts/emulator.log 2>&1 &
           EMULATOR_PID=$!
           cleanup() {
+            rc=$?
+            if (( rc != 0 )); then tail -n 120 artifacts/emulator.log || true; fi
             timeout 15 "$ADB" logcat -d -t 2000 > artifacts/logcat.txt 2>&1 || true
             timeout 10 "$ADB" emu kill > /dev/null 2>&1 || true
             kill "$EMULATOR_PID" > /dev/null 2>&1 || true
           }
           trap cleanup EXIT
 
-          timeout 300 "$ADB" wait-for-device
+          # Wait for ADB without obscuring an emulator startup failure for five minutes.
+          connected=0
+          for attempt in $(seq 1 75); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator process exited before ADB connected"
+              exit 1
+            fi
+            if timeout 4 "$ADB" get-state 2>/dev/null | grep -qx device; then
+              connected=1
+              break
+            fi
+            sleep 3
+          done
+          test "$connected" = 1
+          echo "ADB connected to the AOSP AVD"
           ready=0
           for attempt in $(seq 1 90); do
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
