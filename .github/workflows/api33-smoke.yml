@@ -1,0 +1,178 @@
+name: AOSP Android 13 (API 33) smoke test
+
+on:
+  push:
+    branches:
+      - test/api33-environment
+    paths:
+      - .github/workflows/api33-smoke.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  api33-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Build and run an API 33 probe on a clean AOSP emulator
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p artifacts
+          WORK="$(mktemp -d)"
+          SDK="$ANDROID_HOME"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+          ADB="$SDK/platform-tools/adb"
+          EMULATOR="$SDK/emulator/emulator"
+          IMAGE="system-images;android-33;default;x86_64"
+          BUILD_TOOLS="$SDK/build-tools/33.0.2"
+          JAR="$SDK/platforms/android-33/android.jar"
+          export ANDROID_SERIAL=emulator-5554
+
+          # GitHub-hosted Linux runners: require KVM rather than silently using slow emulation.
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+
+          java -version
+          javac -version
+          # Some installations name the command-line-tools directory by version.
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+            AVDMANAGER="$(command -v avdmanager)"
+          fi
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > artifacts/sdk-licenses.log
+          set -o pipefail
+          "$SDKMANAGER" "platform-tools" "emulator" "platforms;android-33" "build-tools;33.0.2" "$IMAGE"
+          "$EMULATOR" -version
+          "$EMULATOR" -accel-check
+          "$ADB" version
+
+          # Compile a throwaway, permission-free Java Activity. No Gradle or app architecture decision.
+          mkdir -p "$WORK/src/org/dawntodawn/api33smoke" "$WORK/classes" "$WORK/dex"
+          cat > "$WORK/AndroidManifest.xml" <<'MANIFEST'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="org.dawntodawn.api33smoke">
+              <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33"/>
+              <application android:label="API 33 Smoke Probe"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          MANIFEST
+          cat > "$WORK/src/org/dawntodawn/api33smoke/MainActivity.java" <<'JAVA'
+          package org.dawntodawn.api33smoke;
+
+          import android.app.Activity;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.util.Log;
+          import android.view.Gravity;
+          import android.widget.TextView;
+
+          public final class MainActivity extends Activity {
+              @Override public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  String message = "API " + Build.VERSION.SDK_INT + " SMOKE OK";
+                  TextView view = new TextView(this);
+                  view.setText(message);
+                  view.setTextSize(24);
+                  view.setGravity(Gravity.CENTER);
+                  setContentView(view);
+                  Log.i("Api33Smoke", message);
+              }
+          }
+          JAVA
+          javac -source 8 -target 8 -classpath "$JAR" -d "$WORK/classes" \
+            "$WORK/src/org/dawntodawn/api33smoke/MainActivity.java"
+          "$BUILD_TOOLS/d8" --min-api 33 --lib "$JAR" --output "$WORK/dex" \
+            "$WORK/classes/org/dawntodawn/api33smoke/MainActivity.class"
+          "$BUILD_TOOLS/aapt2" link -I "$JAR" --manifest "$WORK/AndroidManifest.xml" \
+            -o "$WORK/unsigned.apk"
+          zip -j "$WORK/unsigned.apk" "$WORK/dex/classes.dex"
+          "$BUILD_TOOLS/zipalign" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
+          keytool -genkeypair -noprompt -keystore "$WORK/probe.jks" \
+            -storepass temporary -keypass temporary -alias probe -keyalg RSA -keysize 2048 \
+            -validity 30 -dname "CN=API33 temporary smoke test"
+          "$BUILD_TOOLS/apksigner" sign --ks "$WORK/probe.jks" --ks-key-alias probe \
+            --ks-pass pass:temporary --key-pass pass:temporary --out "$WORK/probe.apk" "$WORK/aligned.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$WORK/probe.apk"
+
+          printf 'no\n' | "$AVDMANAGER" create avd --force --name api33-smoke --package "$IMAGE"
+          "$ADB" start-server
+          "$EMULATOR" -avd api33-smoke -port 5554 -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu software -accel on -memory 2048 -cores 2 \
+            -camera-back none -camera-front none > artifacts/emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          cleanup() {
+            timeout 15 "$ADB" logcat -d -t 2000 > artifacts/logcat.txt 2>&1 || true
+            timeout 10 "$ADB" emu kill > /dev/null 2>&1 || true
+            kill "$EMULATOR_PID" > /dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          timeout 300 "$ADB" wait-for-device
+          ready=0
+          for attempt in $(seq 1 90); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator exited before boot"
+              tail -n 100 artifacts/emulator.log
+              exit 1
+            fi
+            if [[ "$(timeout 10 "$ADB" shell getprop sys.boot_completed | tr -d '\r')" == "1" ]] \
+              && timeout 10 "$ADB" shell pm list packages > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 3
+          done
+          test "$ready" = 1
+          "$ADB" devices -l
+          "$ADB" shell getprop ro.build.version.release | tee artifacts/android-release.txt
+          "$ADB" shell getprop ro.build.version.sdk | tee artifacts/android-api.txt
+          "$ADB" shell getprop ro.build.fingerprint | tee artifacts/build-fingerprint.txt
+          test "$(tr -d '\r\n' < artifacts/android-api.txt)" = 33
+          test "$(tr -d '\r\n' < artifacts/android-release.txt)" = 13
+          test "$( "$ADB" shell getprop ro.product.cpu.abi | tr -d '\r\n')" = x86_64
+          "$ADB" shell pm list packages com.google.android.gms | tee artifacts/gms-packages.txt
+          test ! -s artifacts/gms-packages.txt
+
+          "$ADB" shell input keyevent KEYCODE_WAKEUP || true
+          "$ADB" shell wm dismiss-keyguard || true
+          "$ADB" shell input keyevent 82 || true
+          "$ADB" install "$WORK/probe.apk"
+          "$ADB" shell am start -W -n org.dawntodawn.api33smoke/.MainActivity | tee artifacts/activity-start.txt
+          grep -q 'Status: ok' artifacts/activity-start.txt
+
+          # Assert the expected screen actually appears (not just a successful installation).
+          found=0
+          for attempt in $(seq 1 8); do
+            if timeout 20 "$ADB" shell uiautomator dump /sdcard/api33-smoke.xml \
+              && "$ADB" pull /sdcard/api33-smoke.xml artifacts/window.xml \
+              && grep -q 'API 33 SMOKE OK' artifacts/window.xml; then
+              found=1
+              break
+            fi
+            sleep 2
+          done
+          test "$found" = 1
+          "$ADB" exec-out screencap -p > artifacts/screen.png
+          "$ADB" logcat -d -s 'Api33Smoke:I' '*:S' | tee artifacts/probe.log
+          grep -q 'API 33 SMOKE OK' artifacts/probe.log
+          echo "PASS: AOSP Android 13 / API 33 x86_64; probe APK compiled, signed, installed, launched, and rendered."
+          echo "PASS: AOSP Android 13 (API 33), probe APK built, installed and rendered." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api33-smoke-evidence
+          path: artifacts/
+          retention-days: 7
