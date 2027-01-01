@@ -1,5 +1,5 @@
 # 自作サイコン開発仕様書
-第40版（検討版）　2027年1月1日
+第41版（検討版）　2027年1月1日
 設計責任者：ヒロシ／開発支援：チャッピー
 
 状態の表記：決定＝合意済み、暫定＝採用方針だが詳細・検証が残る、保留＝未決定。
@@ -347,6 +347,8 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
 - 開発順序（決定）：① Android 13公式資料で要求仕様・API・制約を照合、② 要求仕様の確定と試験項目の蓄積、③ 基本設計・実装、④ AOSP Android 13（API 33）仮想端末で個別機能試験、⑤ 同環境で総合動作試験、⑥ 同じアプリをTORQUE 5Gに導入して実機試験、⑦ 修正・再試験、⑧ 実走試験。各段階の検証で得た知見は必要に応じ仕様へ差し戻す。通常の要求仕様検討では試験項目を整理し、検討項目ごとに試験用APKを生成・実行しない。公式資料だけで仕様の採否を判断できない重要事項は例外として先行試験の必要性を協議する。検証環境・試験用コードは可能な範囲で再利用し、複数機能の試験をまとめられる場合はまとめる。ただし機能ごとの合否を区別し、段階的に試験する。GitHub Actionsの検証用ブランチ test/api33-environment で、AOSP Android 13（API 33、x86_64、Google Play開発者サービスなし）の起動と検証用APKのビルド・署名・インストール・起動・画面表示に成功した（2026年12月31日確認、[実行結果](https://github.com/dawntodawn-lab/cyclecomputer/actions/runs/52967292921)）。サイコン本体の実装・動作確認は未実施。AOSP仮想端末で使う入力データは実測と区別した試験データとする。
 - 仮想段階：画面遷移・消灯・再点灯・他アプリへの切替と計測継続、OSによる終了からの復旧、時間演算、停止・欠測・異常値処理、集計、データ保存・復元、画面・操作、長時間疑似ログの描画と区間指定、センサー入力がない場合の動作等を検証。実機段階：GPS・気圧・姿勢・照度・BLE・外部電源、画面消灯時の継続、応答・精度・消費電力・発熱等を確認する。エミュレーターの性能値をTORQUEの性能保証に転用しない。
 - 長時間ログでの任意区間指定の操作性・集計精度を重点検証する（決定）。24時間・1秒間隔の約86,400記録点を含む疑似データを用い、初回グラフ表示、時間軸・距離軸切替、指によるカーソル移動と数値追従、数値入力による境界調整、集計ボタン押下後の応答、メモリ消費、既知の区間集計値との一致をAOSP仮想端末で先行検証し、TORQUE上でも再確認する。停止中の同一距離・欠測・区間境界も検証対象とする。画面解像度に応じた描画データの間引き、カーソル移動時は必要箇所だけ更新する方法を実装候補とし、集計には間引いていない元ログを使う。全体表示時の指操作の分解能に限界があるため、拡大・数値入力の操作性を試作で検証する。応答時間の合格基準・描画方法は保留。未検証であり、実用上十分な操作性を保証しない。
+- 総合動作試験の追加候補（試験項目として蓄積、実施は検証段階）：既知の疑似入力で計測を開始し、途中でアプリ異常終了・端末再起動・通信不能等を意図的に発生させ、再開して終了する。画面表示だけで合格とせず、端末内に残る記録・生成したGPX/KML/CSV・Wi-Fi復帰後の自動メールで受信した添付ファイルを確認し、PCで読み込み、既知の入力と照合する。グロスタイム・積算値・ライドID・時刻順・欠測の記録・重複・データの欠落や破損を検査し、既存の欠測仕様に従うことを確認する。可能な場合は送信前後のファイル内容の一致を確認する。未実装・未試験であり、詳細手順と合格基準は第9章検討時に定める。
+- 異常終了原因の調査にAndroid 11（API 30）以降のActivityManager.getHistoricalProcessExitReasons()／ApplicationExitInfoを利用する候補。クラッシュ・ANR・OSによるメモリ不足時の終了等を判別するための標準情報であり、取得可能な履歴・原因の精度には制約がある。診断の実装方法は検証段階で決め、新規の利用者向け診断画面は現段階では要求しない。
 - 疑似データで残量警告・複数警告・異常値・復旧処理を試験する案。実機では給電切断、満充電、実際の電源情報、センサー通信、GPSオフライン測位、長時間稼働、保存電力を確認。充電異常の再現や原因取得は困難な場合があり、取得可能な接続・残量情報で判断する。実装・実機検証は未実施。
 
 - 初期の基本動作検証はAOSP Android 13の仮想端末、実機検証対象はTORQUE KYG01／Android 13とする。他の実機の動作は保証しない。仮想環境の起動・検証用APKの動作確認済み。サイコン本体は仮想環境・実機双方で未実装・未検証。
@@ -477,3 +479,5 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
 - 2027-01-01：第39版。自動メール送信はメール事業者の公開APIを直接利用する方式を第一候補とし、自前サーバー構築は前提としない。Gmail API・Android OAuth登録・個人利用時の審査例外を公式資料で確認。認証方式・期限・GMSなしAOSP上の成立性・実機試験は未確認として明記。参照：[Gmail API送信](https://developers.google.com/workspace/gmail/api/guides/sending)、[OAuthクライアント登録](https://developers.google.com/workspace/guides/create-credentials)、[個人利用時の審査の例外](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)、[OAuthトークンの期限](https://developers.google.com/identity/protocols/oauth2)。
 
 - 2027-01-01：第40版。グロスタイムを重視し、計測開始日時を即時保存して復旧時に変更しない。通常・同一起動中はelapsedRealtime、再起動をまたぐ復旧は保存した日時を基に算出。複雑な時計補正・計測項目別の優先度制御や独立保存機構は導入しない。再起動をまたぐ時刻精度は保証せず、BOOT_COUNTによる判別等は要検証。参照：[SystemClock](https://developer.android.com/reference/android/os/SystemClock)、[Settings.Global.BOOT_COUNT](https://developer.android.com/reference/android/provider/Settings.Global#BOOT_COUNT)。他の計測・保存・欠測処理は維持する。
+
+- 2027-01-01：第41版。異常終了・再起動から再開し、終了後に自動送信したファイルをPCで読み込むまで、既知入力との整合を確認する総合試験候補を追加。画面上の復旧だけで合格としない。Androidの終了原因取得APIを調査候補として記録。参照：[クラッシュ](https://developer.android.com/google/play/vitals/crash)、[ANR](https://developer.android.com/topic/performance/vitals/anr)、[ApplicationExitInfo](https://developer.android.com/reference/android/app/ApplicationExitInfo)、[ActivityManager](https://developer.android.com/reference/android/app/ActivityManager#getHistoricalProcessExitReasons(java.lang.String,int,int))。既存の計測・復旧仕様を変更せず、試験は未実施。
