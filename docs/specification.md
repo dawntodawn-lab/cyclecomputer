@@ -1,5 +1,5 @@
 # 自作サイコン開発仕様書
-第38版（検討版）　2027年1月1日
+第39版（検討版）　2027年1月1日
 設計責任者：ヒロシ／開発支援：チャッピー
 
 状態の表記：決定＝合意済み、暫定＝採用方針だが詳細・検証が残る、保留＝未決定。
@@ -334,6 +334,7 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
 - 手動でのファイル共有・保存はAndroid標準方式を利用する（決定）。他アプリへの共有はAndroid Sharesheet（ACTION_SEND、複数ファイルは必要に応じACTION_SEND_MULTIPLE）を用い、AndroidX FileProviderのcontent URIと一時的な読み取り権限で選択したファイルのみを渡す。受け渡し先の対応形式・挙動は実機試験で確認する。ユーザー指定先への保存はStorage Access FrameworkのACTION_CREATE_DOCUMENTを用いる方針（API 19以降）。独自のファイル転送・共有画面や広範なストレージ権限は不要とし、共有と保存を区別する。ファイルの自動メール送信は別の要件とする。実装および実機試験は未実施。
 - 自動ログ送信（初期開発の要求として決定）：ユーザーが送信先・自動送信を設定した場合、完了した走行の出力ファイルを端末内で送信待ちとして保持し、有効なインターネット接続を伴うWi-Fi接続時に登録済みメールアドレスへ自動送信する。機内モード等で通信できない場合は待機し、通信可能になってから送信することを求める。手動共有とは別機能とし、元の走行記録は送信によって削除しない。送信待ち・成功・失敗の管理、添付形式・認証・具体的送信経路・再送時の重複防止・通信失敗時の挙動詳細は検討事項。
 - Android公式資料では、AndroidX WorkManagerのネットワーク条件付き永続タスク・再試行を利用できる。ただしUNMETEREDはWi-Fiそのものを保証しないので、Wi-Fi条件はNetworkCapabilitiesのTRANSPORT_WIFI（API 21以降）およびインターネット接続状態（NET_CAPABILITY_VALIDATED、API 23以降）等で確認する方針。INTERNET・ACCESS_NETWORK_STATEはマニフェスト宣言で付与される通常権限。WorkManagerの実行時刻は保証されず、メール自動送信そのもの・メールサービス認証は別途実装検討が必要。API 33での通信条件・機内モード解除・再起動・再送の試験は未実施。
+- 自動メール送信の経路は、専用の自前サーバーを設けずメール事業者の公開送信APIを利用する方式を第一候補とする（暫定）。Gmail APIのmessages.sendを例に公式資料で送信手段を確認した。Google CloudへのAndroid OAuthクライアント登録（パッケージ名・署名証明書の指紋）およびユーザーによる送信権限の許可が必要。個人利用では一般公開向け審査の例外があるが、OAuthのテスト状態での認証期限や認証失効時の対応を考慮する。Google Play非公開の個人用APKであること自体は登録の障壁とならない。SIMを用いずWi-Fiで利用する方針を維持する。AOSP API 33（Google Play開発者サービスなし）で利用できる認証方法およびTORQUE実機での動作・継続認証は未確認。事業者・認証実装の最終採否は確認後とし、実際の認証情報は公開リポジトリへ保存しない。
 - アプリは計測・記録・抽出・基本閲覧を担う。Excel分析ツールは必要になった時点で別途検討し、現段階で実装しない。
 
 ## 第8章 異常時の処理（決定・詳細保留）
@@ -472,3 +473,5 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
 - 2027-01-01：第37版。手動のファイル共有と保存をAndroid標準方式（Sharesheet・ACTION_SEND・FileProvider・一時URI権限、Storage Access Framework）とすることを決定。メール自動送信は別途検討。参照：[Androidファイル共有](https://developer.android.com/training/secure-file-sharing)、[他アプリへのデータ送信](https://developer.android.com/training/sharing/send)、[Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files)。
 
 - 2027-01-01：第38版。完了した走行のログを通信不能時も保持し、Wi-Fiで通信可能になった場合に登録先へ自動メール送信する要求を決定。AndroidX WorkManager・NetworkCapabilities・通信関連通常権限を公式資料で確認。メール送信経路・認証・再送の詳細・互換性試験は未了。参照：[WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent)、[NetworkCapabilities](https://developer.android.com/reference/android/net/NetworkCapabilities)、[通信権限](https://developer.android.com/develop/connectivity/network-ops/connecting)。
+
+- 2027-01-01：第39版。自動メール送信はメール事業者の公開APIを直接利用する方式を第一候補とし、自前サーバー構築は前提としない。Gmail API・Android OAuth登録・個人利用時の審査例外を公式資料で確認。認証方式・期限・GMSなしAOSP上の成立性・実機試験は未確認として明記。参照：[Gmail API送信](https://developers.google.com/workspace/gmail/api/guides/sending)、[OAuthクライアント登録](https://developers.google.com/workspace/guides/create-credentials)、[個人利用時の審査の例外](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification)、[OAuthトークンの期限](https://developers.google.com/identity/protocols/oauth2)。
