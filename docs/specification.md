@@ -1,5 +1,5 @@
 # 自作サイコン開発仕様書
-第33版（検討版）　2027年1月1日
+第34版（検討版）　2027年1月1日
 設計責任者：ヒロシ／開発支援：チャッピー
 
 状態の表記：決定＝合意済み、暫定＝採用方針だが詳細・検証が残る、保留＝未決定。
@@ -326,7 +326,9 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
   - 距離はClueTrust GPXDATA 1.0のdistance（m、sensor="wheel"）を採用候補とする。本アプリでは計測開始からの車輪センサー由来の有効な累積走行距離を出力する（内部mmから換算）。XSD写しで単位とセンサー属性を確認したが、距離の起点は規定されていないため、この意味は本アプリの出力規則として明記し、読み込み側の解釈を検証する。
   - パワーはGarmin PowerExtension v1のPowerInWatts（整数W、unsignedShort）を採用する方針。出力時はスキーマの型・値域に従い、表現できない値を捏造・切り詰めず元ログを維持する。欠測は実測0と区別する。
   - いずれも配布元のXSD原本は直接取得できず、公開されているXSD写しで要素・単位・型を照合した。GPXへの書き出しとXSD検証、Cyclemeter、スーパー地形等での読み込み・拡張項目の解釈は実装試験で確認する。Stravaの対応資料は参考の一つとする。欠測値を捏造せず、GPS欠測時の軌跡分割を維持する。外部出力形式全体の最終採否・その他の出力条件は引き続き検討する。
-- 外部サービス用にGPX・TCX・FITを検討（採用形式は調査後決定）。Excel分析用CSVには走行集計と機材情報を含める。時系列CSVの構造、ID・時刻・単位・欠測・原値と修正値の表現、メール送信方法は次の検討事項。
+- 外部サービス用にGPX・TCX・FITを検討（採用形式は調査後決定）。
+- Excel分析用CSVの出力は必須機能として採用（決定）。走行集計と機材情報を含める方針を維持し、時系列CSVの構造、ID・時刻・単位・欠測・原値と修正値の表現、メール送信方法は次の検討事項。採用理由は、他アプリの独自拡張の解釈に依存せず、走行記録をExcelで集計・分析するため。
+- Android API 33におけるCSV生成は、公式API資料でAPI 1から利用可能なOutputStreamWriter（指定文字コードでのテキスト出力）とBufferedWriter（効率的な逐次書き込み）を確認した。アプリ専用内部ストレージへのファイル生成は追加ストレージ権限不要。CSVはRFC 4180の一般的な書式を参照し、Excelでの文字コード・列の解釈とファイルの外部受け渡し方法は別途仕様化・検証する。実装・実機試験は未実施。
 - アプリは計測・記録・抽出・基本閲覧を担う。Excel分析ツールは必要になった時点で別途検討し、現段階で実装しない。
 
 ## 第8章 異常時の処理（決定・詳細保留）
@@ -455,3 +457,5 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
 - 2027-01-01：第32版。GPX 1.1の標準項目を基本とし、追加項目は既存の公開規格を優先する方針を決定。気温・心拍・ケイデンスのGarmin TrackPointExtension v1を候補として採用し、独自拡張は必要性確認後に限定。速度・距離・パワーの具体的な拡張方法および各アプリの互換性は未確認。関連資料：[GPX 1.1](https://www.topografix.com/gpx/1/1/)、[Stravaの読み込み対応](https://developers.strava.com/docs/uploads/)。
 
 - 2027-01-01：第33版。GPXの速度・距離・パワーの公開拡張採用方針を整理。速度・気温・心拍・ケイデンスはGarmin TrackPointExtension v2、距離はClueTrust GPXDATA 1.0（m、wheel、本アプリでは計測開始からの累積）、パワーはGarmin PowerExtension v1（整数W）。XSD写しで確認したが原本直接取得と外部アプリ互換試験は未了。既存計測・内部保存・欠測仕様は維持。参照：[Garmin TrackPointExtension v2 XSD写し](https://github.com/logiqx/gpx-ideas/blob/main/docs/garmin/TrackPointExtensionv2.xsd)、[Garmin PowerExtension v1 XSD写し](https://github.com/logiqx/gpx-ideas/blob/main/docs/garmin/PowerExtensionv1.xsd)、[ClueTrust GPXDATA 1.0 XSD写し](https://github.com/pytrainer/pytrainer/blob/master/schemas/Cluetrust_gpxdata10.xsd)。
+
+- 2027-01-01：第34版。Excel分析を目的としたCSV出力を必須機能として採用。Android API 33のテキスト生成・アプリ専用内部ストレージへの書き込みの実行性を公式資料で確認。CSV構造、文字コード、外部共有、他の外部出力形式の採否は引き続き検討する。参照：[OutputStreamWriter](https://developer.android.com/reference/java/io/OutputStreamWriter)、[BufferedWriter](https://developer.android.com/reference/java/io/BufferedWriter)、[Androidアプリ専用ストレージ](https://developer.android.com/training/data-storage/app-specific)、[RFC 4180](https://www.rfc-editor.org/rfc/rfc4180)。
