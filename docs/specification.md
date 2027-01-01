@@ -1,5 +1,5 @@
 # 自作サイコン開発仕様書
-第41版（検討版）　2027年1月1日
+第42版（検討版）　2027年1月1日
 設計責任者：ヒロシ／開発支援：チャッピー
 
 状態の表記：決定＝合意済み、暫定＝採用方針だが詳細・検証が残る、保留＝未決定。
@@ -18,6 +18,7 @@
 
 - 複数の提案・選択肢は①②③のように番号を付け、参照しやすくする。
 - 開発・検証の基準はAOSP Android 13（API 33）の仮想端末とする（決定）。公開のAndroid標準API・公式技術資料に沿って設計し、Google Play開発者サービスや京セラ独自APIを初期実装の必須依存にしない。TORQUE 5Gは実使用・実機検証の基準端末とし、固有対策は必要性が確認できた場合に限定する。
+- 将来の端末乗り換えは想定するが、初期実装・検証対象は従来どおりTORQUE 5G／Android 13とする。後継端末のOS・センサー・画面・電源管理・動作の互換性は導入時に確認し、未検証機種の動作は保証しない。端末変更に伴う設定・機材情報は手動で再登録する運用とし、専用のデータ移行・引継ぎ機能は初期開発対象外とする（決定）。既存の走行記録保持・外部出力仕様は維持する。
 - 要求仕様、Android標準の実現方法と制約、TORQUE固有の情報、実装・検証結果を区別する。既存仕様を公式資料と照合し、確認済み・要検討・実機検証に分類する。仮想環境での成功だけで実機動作を保証せず、差異の原因はアプリ・OS・メーカー実装・ハードウェアに切り分ける。
 
 ## 第1章　開発目的
@@ -481,3 +482,5 @@ GPS途絶時は速度センサーによる車輪速度・距離・時間の計�
 - 2027-01-01：第40版。グロスタイムを重視し、計測開始日時を即時保存して復旧時に変更しない。通常・同一起動中はelapsedRealtime、再起動をまたぐ復旧は保存した日時を基に算出。複雑な時計補正・計測項目別の優先度制御や独立保存機構は導入しない。再起動をまたぐ時刻精度は保証せず、BOOT_COUNTによる判別等は要検証。参照：[SystemClock](https://developer.android.com/reference/android/os/SystemClock)、[Settings.Global.BOOT_COUNT](https://developer.android.com/reference/android/provider/Settings.Global#BOOT_COUNT)。他の計測・保存・欠測処理は維持する。
 
 - 2027-01-01：第41版。異常終了・再起動から再開し、終了後に自動送信したファイルをPCで読み込むまで、既知入力との整合を確認する総合試験候補を追加。画面上の復旧だけで合格としない。Androidの終了原因取得APIを調査候補として記録。参照：[クラッシュ](https://developer.android.com/google/play/vitals/crash)、[ANR](https://developer.android.com/topic/performance/vitals/anr)、[ApplicationExitInfo](https://developer.android.com/reference/android/app/ApplicationExitInfo)、[ActivityManager](https://developer.android.com/reference/android/app/ActivityManager#getHistoricalProcessExitReasons(java.lang.String,int,int))。既存の計測・復旧仕様を変更せず、試験は未実施。
+
+- 2027-01-01：第42版。将来の端末更新を想定しつつ初期対応端末はTORQUE 5G／Android 13を維持。端末乗り換えに伴う専用データ移行は不要とし、設定・機材情報は手動で再登録する。後継機の動作確認は導入時に行う。既存の記録・出力仕様は変更しない。
